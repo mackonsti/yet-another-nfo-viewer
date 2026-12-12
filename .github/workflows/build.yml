@@ -4,13 +4,12 @@ on:
   push:
     branches: [ main ]
   release:
-    types: [created]
+    types: [published]
   workflow_dispatch:
 
 env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  PROJECT: YaNvi.xcodeproj
-  SCHEME: YaNvi
+  PROJECT: YaNVi.xcodeproj
+  SCHEME: YaNVi
   DERIVED_DATA: build
 
 permissions:
@@ -22,7 +21,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v5
+      uses: actions/checkout@v7
 
     - name: Select Xcode
       run: |
@@ -115,7 +114,6 @@ jobs:
     - name: Upload artifact
       uses: actions/upload-artifact@v7
       with:
-        name: YaNVi
         path: build_artifacts/${{ env.DMG_NAME }}
         archive: false
 
