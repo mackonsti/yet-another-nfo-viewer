@@ -1,4 +1,4 @@
-name: Build YaNVi application
+name: Build Application Release
 
 on:
   push:
@@ -6,6 +6,15 @@ on:
   release:
     types: [created]
   workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PROJECT: YaNvi.xcodeproj
+  SCHEME: YaNvi
+  DERIVED_DATA: build
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -24,11 +33,16 @@ jobs:
     - name: Build application
       run: |
         xcodebuild \
-          -scheme YaNVi \
+          -project "$PROJECT" \
+          -scheme "$SCHEME" \
           -configuration Release \
-          -derivedDataPath build \
+          -derivedDataPath "$DERIVED_DATA" \
           -destination 'generic/platform=macOS' \
+          ARCHS="arm64 x86_64" \
           ONLY_ACTIVE_ARCH=NO \
+          DEPLOYMENT_POSTPROCESSING=YES \
+          STRIP_INSTALLED_PRODUCT=YES \
+          STRIP_STYLE=all \
           clean build
 
     - name: Verify Universal binary
@@ -99,10 +113,11 @@ jobs:
         echo "DMG_NAME=$DMG_NAME" >> $GITHUB_ENV
 
     - name: Upload artifact
-      uses: actions/upload-artifact@v5
+      uses: actions/upload-artifact@v7
       with:
         name: YaNVi
         path: build_artifacts/${{ env.DMG_NAME }}
+        archive: false
 
     - name: Upload to release
       if: github.event_name == 'release'
