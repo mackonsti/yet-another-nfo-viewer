@@ -23,6 +23,10 @@
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
 			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.mackonsti.scene.document</string>
+			</array>
 		</dict>
 	</array>
 	<key>CFBundleExecutable</key>

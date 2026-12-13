@@ -18,7 +18,9 @@ It was originally planned to be a continuation/update on the **NFO Viewer** proj
 
 Therefore, due to my current Mac environment at that time, this tool was intended for Intel-based Macs only, targeting the Mac OS X 10.6 operating system.
 
-The included (and necessary) resource **ProFontWindows** is an original bitmap font created by Tobias Jung and then kindly converted to Windows TrueType format by Mike Smith. This font was also used in _NFO Viewer_ by Kris Gybels, which was the most convenient free font for ASCII art found and available, so far.
+The original version relied on **ProFontWindows**, a bitmap font created by Tobias Jung and then kindly converted to Windows TrueType format by Mike Smith. This font was also used in _NFO Viewer_ by Kris Gybels, being the most convenient free font for ASCII art found and available at the time.
+
+The current version no longer uses it, as it was not rendering well. Instead, the application and both extensions include **More Perfect DOS VGA** by [Zeh Fernando](http://www.zehfernando.com) and [Laemeur](http://www.laemeur.com).
 
 For historical reasons, the very first release posted here will be a re-compiled version from 2011, slightly newer to the one found on [MacUpdate](https://www.macupdate.com/app/mac/39748/yet-another-nfo-viewer) that was submitted quite some time ago.
 
@@ -36,9 +38,11 @@ In March 2026, I thought of asking AI to convert the original Xcode 3.x code to 
 
 Every effort is made to make this tool stable, fast, as I am also using it. The scope and functionality is simple, thus once the code is fine-tuned, there shouldn't be frequent releases. **Please consider the releases "as-is" and rest assured, if there is an issue despite rigorous testing, it will be treated.**
 
-The "Issues" section was consciously disabled as some users abused the feature and do not understand the essence of community or sharing or free time, so I am sorry to the other users that don't deserve that. However, should you wish to contribute in coding Swift 5, you are very welcome to do so via a [Pull Request](https://github.com/mackonsti/yet-another-nfo-viewer/pulls) that I'd be happy approve and exchange with you.
+The "Issues" section was consciously disabled as some users abused the feature and do not understand the essence of community or sharing or free time, so I am sorry to the other users that don't deserve that. However, should you wish to contribute in coding Swift 5, you are very welcome to do so via a [Pull Request](https://github.com/mackonsti/yet-another-nfo-viewer/pulls) that I'd be happy to approve and exchange with you.
 
 ## 4. Installation Note
+
+**YaNVi** requires macOS 11 (Big Sur) or later.
 
 ⚠️ **This application is still being built "ad-hoc" and does not contain any Developer ID, nor is it notarized, as I am not a professional developer.**
 
@@ -55,6 +59,14 @@ xattr -rc /Applications/YaNVi.app
 You can find more information on `xattr` command [here](https://ss64.com/osx/xattr.html).
 
 # Releases
+
+### Release 1.4.3
+
+A maintenance release following a code review by Claude: long files are no longer cut off; up to 10 000 lines are displayed, with a note when a file is longer. Tabs are expanded to 8-column DOS tab stops, for a more even display. The window and Quick Look panel are now as wide as the longest line of the file (20 columns by 10 rows as a display minimum), with a thin scrollbar beside the text; the application window can only be resized vertically.
+
+New: **Inverse Colours** (⌘I) shows white text on a black background, in the application and in Quick Look; it is **off** by default and does _not_ affect printing or thumbnails. The choice is remembered in `~/Library/Preferences/com.mackonsti.YaNVi.shared.plist`, which the application shares with the Quick Look plugin. Finder thumbnails no longer have overlapping or clipped rows. Files larger than 2 MB are _not_ opened. Quick Look reads files in the background.
+
+Known side-effect: in the main window, the Right Arrow key jumps to the end of the file (the text view keeps a hidden cursor there); Page Up/Down and Home/End keys can still be used to scroll the view.
 
 ### Release 1.4.0 to 1.4.2
 

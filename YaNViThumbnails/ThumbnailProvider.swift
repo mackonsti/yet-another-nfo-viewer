@@ -11,7 +11,7 @@ import CoreText
 
 class ThumbnailProvider: QLThumbnailProvider {
 
-    // Bundled font defined in SharedCode.swift
+    // REMINDER: Bundled font defined in SharedCode.swift
 
     override func provideThumbnail(for request: QLFileThumbnailRequest, _ handler: @escaping (QLThumbnailReply?, Error?) -> Void) {
 
@@ -47,6 +47,22 @@ class ThumbnailProvider: QLThumbnailProvider {
         // Define the thumbnail rendered image size
         let size = CGSize(width: width, height: height)
 
+        // Read the file before creating the reply: a file that is too large or
+        // unreadable falls back to the default file icon
+        guard let text = try? SharedCode.readNFO(at: request.fileURL) else {
+            handler(nil, nil)
+            return
+        }
+
+        // A generous line limit, enough to reach the bottom of the Finder icon
+        // even when a wide file is zoomed out microscopically
+        let parsed = SharedCode.nfoTrimming(text: text, lineLimit: 500)
+
+        if parsed.lines.allSatisfy({ $0.isEmpty }) {
+            handler(nil, nil)
+            return
+        }
+
         // Create the reply object with the defined document-shaped size where
         // we use the context-based initializer to draw our text content manually
         let reply = QLThumbnailReply(contextSize: size) { context in
@@ -60,100 +76,71 @@ class ThumbnailProvider: QLThumbnailProvider {
             let insetY = size.height * 0.005
             let drawRect = CGRect(x: insetX, y: insetY, width: size.width * 0.99, height: size.height * 0.99)
 
-            // Check NFO file size first (Limit set to 2 MB to avoid crashes)
-            if let attributes = try? FileManager.default.attributesOfItem(atPath: request.fileURL.path),
-               let fileSize = attributes[.size] as? UInt64 {
-                if fileSize > 2_097_152 {
-                    // Exit process and quit thumbnail renderer
-                    return false
-                }
-            }
+            // The page is laid out at the font's native size, where every row is
+            // exactly one glyph cell, and then scaled as a whole to fit the icon
+            let font = CTFontCreateWithName(SharedCode.nfoFontName as CFString, SharedCode.nfoFontSize, nil)
 
-            // Read NFO file contents using CP437 encoding
-            let text: String
-            do {
-                text = try String(contentsOf: request.fileURL, encoding: SharedCode.nfoEncoding())
-            } catch {
-                return false  // Return false so QuickLook falls back to the default file icon
-            }
+            // Measure one character width
+            let sample = NSAttributedString(string: "M", attributes: [.font: font])
+            let charWidth = CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(sample), nil, nil, nil))
 
-            var lines = [String]()
-            var maxLineLength = 1  // Use 1 to prevent divide-by-zero crashes on empty files
+            let ascent = CTFontGetAscent(font)
+            let lineHeight = ceil(ascent + CTFontGetDescent(font))
 
-            // Single-pass enumeration to normalize line endings and trim spaces (no Regex overhead)
-            text.enumerateLines { line, stop in
+            // Use the file's natural width, so the text stretches to the edges
+            // of the icon; the small minimum only guards empty-looking files
+            let columns = max(parsed.maxLineLength, SharedCode.minColumns)
+            let pageWidth = CGFloat(columns) * charWidth
+            let scale = drawRect.width / pageWidth
 
-                // Natively replace all tabs with 4 spaces before trimming
-                // var trimmed = line.replacingOccurrences(of: "\t", with: "    ")[...]
-                var trimmed = line[...]
+            // Page height in native units, and the number of rows that reach its end
+            let pageHeight = ceil(drawRect.height / scale)
+            let visibleRows = min(Int(ceil(pageHeight / lineHeight)), parsed.lines.count)
 
-                // Look at very last character and remove it if whitespace and save it back
-                while trimmed.last?.isWhitespace == true { trimmed.removeLast() }
-                lines.append(String(trimmed))
+            // Scaling glyph by glyph leaves faint seams between block characters,
+            // so the page is first drawn into a bitmap at a whole multiple of the
+            // native size (covering the pixels of the icon), then shrunk in one go.
+            // Very wide files are limited to a bitmap that stays small in memory
+            let targetWidth = drawRect.width * abs(context.ctm.a)
+            let pixelScale = min(max(1, ceil(targetWidth / pageWidth)), 4096 / pageWidth)
 
-                if trimmed.count > maxLineLength { maxLineLength = trimmed.count }
+            guard let page = CGContext(data: nil,
+                                       width: Int(ceil(pageWidth * pixelScale)),
+                                       height: Int(ceil(pageHeight * pixelScale)),
+                                       bitsPerComponent: 8,
+                                       bytesPerRow: 0,
+                                       space: CGColorSpaceCreateDeviceGray(),
+                                       bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
 
-                // Generous limit: Ensure we have enough lines to reach the bottom
-                // of the Finder icon even if the text is zoomed out microscopically
-                if lines.count >= 500 { stop = true }
-            }
-
-            // Remove all trailing blank lines at the bottom of document
-            while lines.last?.isEmpty == true { lines.removeLast() }
-            if lines.isEmpty { return false }
-
-            // Use the file's natural width to dynamically stretch to the edges
-            let maxChars = maxLineLength
-
-            // Provide font name and size to draw sample
-            let baseFont = CTFontCreateWithName(SharedCode.nfoFontName as CFString, SharedCode.nfoFontSize, nil)
-
-            // Measure one character width (M or W)
-            let sample = NSAttributedString(string: "M", attributes: [.font: baseFont])
-            let sampleLine = CTLineCreateWithAttributedString(sample)
-            let charWidth = CGFloat(CTLineGetTypographicBounds(sampleLine, nil, nil, nil))
-
-            // Scale font so the full width is used
-            let scale = drawRect.width / (CGFloat(maxChars) * charWidth)
-            let finalFontSize = SharedCode.nfoFontSize * scale
-            let ctFont = CTFontCreateWithName(SharedCode.nfoFontName as CFString, finalFontSize, nil)
-
-            // Compute line height (tight, no leading)
-            let ascent = CTFontGetAscent(ctFont)
-            let descent = CTFontGetDescent(ctFont)
-
-            // Empirical correction factor for DOS font vertical metrics to remove banding
-            let lineHeight = (ascent + descent) * 0.70
-
-            // Compute how many lines fit vertically
-            let maxLines = Int(drawRect.height / lineHeight)
+            page.setFillColor(NSColor.white.cgColor)
+            page.fill(CGRect(x: 0, y: 0, width: page.width, height: page.height))
+            page.scaleBy(x: pixelScale, y: pixelScale)
 
             // Prepare CoreText attributes
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: ctFont,
+                .font: font,
                 .foregroundColor: NSColor.black.cgColor
             ]
 
-            // Translate context to drawing origin
-            context.saveGState()
-            context.translateBy(x: drawRect.origin.x, y: drawRect.origin.y)
-
             // Draw lines top-down (truncate vertically)
-            var y = drawRect.height - lineHeight
+            for row in 0..<visibleRows {
 
-            for i in 0..<min(maxLines, lines.count) {
+                let attrString = NSAttributedString(string: parsed.lines[row], attributes: attributes)
 
-                // Create attributed string per line
-                let attrString = NSAttributedString(string: lines[i], attributes: attributes)
-                let ctLine = CTLineCreateWithAttributedString(attrString)
-
-                // Snap Y to integer to reduce banding and blurry sub-pixel rendering
-                context.textPosition = CGPoint(x: 0, y: round(y))
-                CTLineDraw(ctLine, context)
-
-                y -= lineHeight
-                if y < 0 { break }
+                page.textPosition = CGPoint(x: 0, y: pageHeight - ascent - CGFloat(row) * lineHeight)
+                CTLineDraw(CTLineCreateWithAttributedString(attrString), page)
             }
+
+            guard let image = page.makeImage() else { return false }
+
+            // Place the page against the top edge of the drawing rectangle
+            context.saveGState()
+            context.clip(to: drawRect)
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: drawRect.minX,
+                                           y: drawRect.maxY - pageHeight * scale,
+                                           width: drawRect.width,
+                                           height: pageHeight * scale))
 
             // Restore context and return
             context.restoreGState()

@@ -8,33 +8,33 @@
 import Cocoa
 import UniformTypeIdentifiers
 
+// Space kept between the right edge of the text and the window edge or scrollbar
+private let contentRightMargin: CGFloat = 4  // points
+
 /*
  ---------------------------------------------------------------------------
  Yet Another NFO Viewer (Swift version)
 
  This file replaces the original Objective-C AppDelegate implementation.
-
  Key differences from the original code:
 
  - Swift ARC replaces manual retain/release memory management
  - NSError patterns replaced by Swift error handling
- - NSString → Swift String
+ - NSString -> Swift String
  - CFString encoding conversion simplified
  - Objective-C selectors replaced by Swift methods
-
- Behaviour of the application remains identical.
  ---------------------------------------------------------------------------
 */
 
 @main
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
 
     /*
      -----------------------------------------------------------------------
      These outlets are connected to the interface defined in MainMenu.xib.
      They correspond exactly to the original Objective-C IBOutlets.
 
-     nfoWindow  -> main display window
+     nfoWindow   -> main display window
      nfoTextView -> NSTextView used to render NFO ASCII art
      -----------------------------------------------------------------------
      */
@@ -65,7 +65,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         printInfo.isHorizontallyCentered = true
         printInfo.isVerticallyCentered = false
 
-        // Landscape helps with wide NFOs
+        // Wide lines are scaled down to fit the width of the paper
         printInfo.orientation = .portrait
 
         // Set the available printing options
@@ -78,53 +78,64 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             .showsScaling,
             .showsPreview
         ]
+
+        // Always print black on white, whatever the window shows
+        applyColours(inverse: false)
         operation.run()
+        applyColours(inverse: inverseColours)
     }
 
-    // Bundled font defined in SharedCode.swift
+    // --------------------------------------------------------------------
+    // Inverse Colours: white on black, remembered for the next launch
+    // --------------------------------------------------------------------
+
+    private let settings = UserDefaults(suiteName: SharedCode.settingsName)
+
+    var inverseColours: Bool {
+        get { settings?.bool(forKey: SharedCode.inverseColoursKey) ?? false }
+        set { settings?.set(newValue, forKey: SharedCode.inverseColoursKey) }
+    }
+
+    @IBAction func toggleInverseColours(_ sender: Any?) {
+        inverseColours.toggle()
+        applyColours(inverse: inverseColours)
+    }
+
+    // Shows a tick beside the menu entry while the colours are inverted
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleInverseColours(_:)) {
+            menuItem.state = inverseColours ? .on : .off
+        }
+        return true
+    }
+
+    func applyColours(inverse: Bool) {
+        let paper: NSColor = inverse ? .black : .white
+        let ink: NSColor = inverse ? .white : .black
+
+        nfoTextView.drawsBackground = true
+        nfoTextView.backgroundColor = paper
+        nfoTextView.textColor = ink
+
+        // Also covers the area below a short text; the scrollbar is left alone
+        nfoTextView.enclosingScrollView?.backgroundColor = paper
+    }
 
     // Track whether the app was launched by opening a file
     var hasDroppedFile = false
+
+    // Track whether any file made it to the screen
+    var hasShownDocument = false
+
+    // Size of the text of the file on screen, in points
+    var documentSize = NSSize.zero
 
     // Window padding constants (same values as original project)
     let horizontalWindowPadding: CGFloat = 20
     let verticalWindowPadding: CGFloat = 40
 
-    // Create native Message alert
-    func showFatalError(_ message: String, info: String? = nil) -> Never {
-
-        let alert = NSAlert()
-        alert.alertStyle = .critical
-        alert.messageText = message
-        alert.informativeText = info ?? ""
-        alert.addButton(withTitle: "Quit")
-
-        alert.runModal()
-        NSApp.terminate(self)
-        fatalError("Application was terminated")
-    }
-
-
     // --------------------------------------------------------------------
-    // SECTION 1: - Font Registration
-    // --------------------------------------------------------------------
-
-    /*
-     Now moved to SharedCode.swift and available globally.
-     */
-
-
-    // --------------------------------------------------------------------
-    // SECTION 2: - File Encoding
-    // --------------------------------------------------------------------
-
-    /*
-     Now moved to SharedCode.swift and available globally.
-     */
-
-
-    // --------------------------------------------------------------------
-    // SECTION 3: - File Open Dialog
+    // SECTION 1: - File Open Dialog
     // --------------------------------------------------------------------
 
     /*
@@ -152,6 +163,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // Add file to "Open Recent"
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             showNFOContentsWindow(url)
+            quitIfNothingShown()
 
         } else {
 
@@ -160,9 +172,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-
     // --------------------------------------------------------------------
-    // SECTION 4: - Display NFO Window
+    // SECTION 2: - Display NFO Window
     // --------------------------------------------------------------------
 
     /*
@@ -174,16 +185,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         print("Imported \(url)")
 
         // Read NFO file contents using CP437 encoding
-        guard let nfoInput = try? String(contentsOf: url, encoding: SharedCode.nfoEncoding()) else {
-            print("Unable to read file: ", url.lastPathComponent)
+        let nfoInput: String
+        do {
+            nfoInput = try SharedCode.readNFO(at: url)
+        } catch {
+            print("Unable to read file: ", url.lastPathComponent, error)
+
+            let infoKey: String
+            if case SharedCode.NFOError.fileTooLarge = error {
+                infoKey = "FILE_TOO_LARGE_INFO"
+            } else {
+                infoKey = "FILE_READ_ERROR_INFO"
+            }
 
             // Display a native warning
             let alert = NSAlert()
 
             alert.alertStyle = .warning
             alert.messageText = NSLocalizedString("FILE_READ_ERROR_TITLE", comment: "")
-            alert.informativeText = String(format: NSLocalizedString("FILE_READ_ERROR_INFO", comment: ""), url.lastPathComponent)
-            alert.addButton(withTitle: "OK")
+            alert.informativeText = String(format: NSLocalizedString(infoKey, comment: ""), url.lastPathComponent)
             alert.runModal()
 
             return
@@ -191,50 +211,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Parse, trim and re-join into a single string for the NSTextView coming next
         let parsed = SharedCode.nfoTrimming(text: nfoInput)
-        let nfoContents = parsed.lines.joined(separator: "\n")
+        var nfoContents = parsed.lines.joined(separator: "\n")
+
+        // Tell the reader that the document continues beyond what is shown
+        if parsed.isTruncated {
+            let note = String(format: NSLocalizedString("FILE_TRUNCATED_NOTE", comment: ""), SharedCode.maxLines)
+            nfoContents += "\n" + SharedCode.banner(note, width: parsed.maxLineLength)
+        }
 
         let originalLineCount = parsed.originalLineCount
-        let finalLineCount = parsed.lines.count
+        let finalLineCount = parsed.lines.count + (parsed.isTruncated ? 1 : 0)
         let longestLine = parsed.maxLineLength
 
         print("NFO count: \(originalLineCount) lines became \(finalLineCount) @ maximum \(longestLine) chars")
 
-        // Safely load the DOS font to avoid crashes
-        guard let nfoFont = NSFont(name: SharedCode.nfoFontName, size: SharedCode.nfoFontSize) else {
-            showFatalError(
-                "Required DOS font could not be loaded.",
-                info: "YaNVi requires the bundled DOS font to display NFO files correctly."
-
-            // Termination error is sent by the above alert itself
-            // fatalError("DOS font failed to load")
-            )
-        }
-
-        /*
-         Reset the text system completely.
-         This avoids cached layout from previous NFO files
-         affecting the next one (which caused cropping).
-         */
-
-        nfoTextView.string = ""
-        nfoTextView.layoutManager?.invalidateLayout(forCharacterRange: NSRange(location: 0, length: 0), actualCharacterRange: nil)
+        // Fallback to the system's default monospace font if the DOS font fails
+        let nfoFont = NSFont(name: SharedCode.nfoFontName, size: SharedCode.nfoFontSize)
+            ?? NSFont.monospacedSystemFont(ofSize: SharedCode.nfoFontSize, weight: .regular)
 
         // Configure text view
         nfoTextView.font = nfoFont
         nfoTextView.string = nfoContents
 
-        /*
-         Ensure pixel-perfect ASCII rendering.
-
-         CP437 NFO artwork assumes that every character occupies
-         an identical integer glyph advance (as in DOS text mode).
-         Modern macOS text layout may use fractional glyph metrics
-         which can introduce subtle spacing differences.
-         By disabling font smoothing for this text view we force
-         the layout system to snap glyph advances to integer values,
-         producing perfectly aligned ASCII art.
-        */
-
+        // No font panel, and no extra font leading, so that rows of block and
+        // line-drawing characters touch each other as they did in DOS text mode
         nfoTextView.usesFontPanel = false
         nfoTextView.layoutManager?.usesFontLeading = false
 
@@ -253,8 +253,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             range: NSRange(location: 0, length:utf16Length)
         )
 
+        // Lift the size cap set in the XIB, which cut off long files;
+        // the length of a document is limited by SharedCode.maxLines instead
+        nfoTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+
         // Disable wrapping (important for NFO)
-        nfoTextView.isHorizontallyResizable = true
+        nfoTextView.isHorizontallyResizable = false
         nfoTextView.isVerticallyResizable = true
 
         // NFO viewer basic behaviour
@@ -271,17 +275,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         nfoTextView.textContainer?.lineFragmentPadding = 0
         nfoTextView.textContainerInset = .zero
 
-        nfoTextView.drawsBackground = true
-        nfoTextView.backgroundColor = .white
-        nfoTextView.textColor = .black
+        applyColours(inverse: inverseColours)
 
         // Calculate window size required for the ASCII art
         sizeForWindowDrawing(longestLine: longestLine, numberOfLines: finalLineCount, font: nfoFont)
 
+        // Start at the top, not where the previous file was left scrolled
+        nfoTextView.scroll(.zero)
+
         // Window configuration
-        // if !nfoWindow.isVisible { nfoWindow.center() }
         nfoWindow.title = url.lastPathComponent
-        nfoWindow.showsResizeIndicator = false
         nfoWindow.isMovableByWindowBackground = true
 
         nfoWindow.standardWindowButton(.miniaturizeButton)?.isHidden = true
@@ -289,92 +292,121 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Now show the window!
         nfoWindow.makeKeyAndOrderFront(self)
+        hasShownDocument = true
     }
 
+    // Without a document there is no window to close, so the application
+    // would otherwise stay running with nothing on screen
+    func quitIfNothingShown() {
+        if !hasShownDocument {
+            NSApp.terminate(self)
+        }
+    }
 
     // --------------------------------------------------------------------
-    // SECTION 5: - Dynamic Window Sizing
+    // SECTION 3: - Dynamic Window Sizing
     // --------------------------------------------------------------------
 
     /*
-     Calculates the window size deterministically using
-     font metrics (line count × glyph width).
+     Calculates the window size from the number of columns and rows,
+     using the character size of the font (see SharedCode.textSize).
 
-     This avoids the rounding errors that occur when measuring
-     rendered text via NSLayoutManager.
+     The window is as wide as the longest line plus contentRightMargin,
+     and the scrollbar only when the text is taller than the window.
      */
 
     func sizeForWindowDrawing(longestLine: Int, numberOfLines: Int, font: NSFont) {
 
         // Avoid a theoretical crash if macOS reports no main screen
-        guard let visibleScreen = NSScreen.main?.visibleFrame else { return }
+        guard let visibleScreen = NSScreen.main?.visibleFrame,
+              let layoutManager = nfoTextView.layoutManager,
+              let container = nfoTextView.textContainer else { return }
 
-        // Find true line height used by AppKit
-        let lineHeight: CGFloat
+        documentSize = SharedCode.textSize(columns: longestLine, rows: numberOfLines,
+                                           font: font, layoutManager: layoutManager)
 
-        if let layoutManager = nfoTextView.layoutManager {
-            lineHeight = ceil(layoutManager.defaultLineHeight(for: font))
-        } else {
-            // Fallback: derive line height from the font's own typographic metrics
-            lineHeight = ceil(font.ascender + abs(font.descender) + font.leading)
-        }
+        // Screen limit: the tallest content that fits below the title bar
+        var windowHeight = documentSize.height
 
-        // Monospaced glyph width
-        let glyphWidth = ceil("M".size(withAttributes: [.font: font]).width)
-
-        let textWidth = CGFloat(longestLine) * glyphWidth
-        let textHeight = CGFloat(numberOfLines) * lineHeight
-
-        print("View metrics: \(textWidth) x \(textHeight) pixels")
-
-        var windowWidth = textWidth
-        var windowHeight = textHeight
-
-        // Detect vertical scrollbar and add padding
-        if textHeight > visibleScreen.height - verticalWindowPadding {
-            let scrollbarWidth = NSScroller.scrollerWidth(
-                for: .regular,
-            //  scrollerStyle: .legacy
-                scrollerStyle: NSScroller.preferredScrollerStyle
-            )
-            windowWidth += scrollbarWidth
-        }
-
-        // Screen limits scenarios
-        if windowWidth > visibleScreen.width {
-            windowWidth = visibleScreen.width - horizontalWindowPadding
-        }
-
-        if windowHeight > visibleScreen.height {
+        if windowHeight > nfoWindow.contentRect(forFrameRect: visibleScreen).height {
             windowHeight = visibleScreen.height - verticalWindowPadding
         }
 
-        nfoTextView.textContainer?.containerSize = NSSize(
-            width: textWidth,
-            height: textHeight
-        )
+        let windowSize = NSSize(width: contentWidth(forHeight: windowHeight), height: ceil(windowHeight))
 
-        if let container = nfoTextView.textContainer {
-            nfoTextView.layoutManager?.ensureLayout(for: container)
-        }
+        container.containerSize = documentSize
+        layoutManager.ensureLayout(for: container)
 
-        let windowSize = NSSize(width: ceil(windowWidth), height: ceil(windowHeight))
+        // Limits apply to the content area, so the title bar is not counted
+        nfoWindow.contentMinSize.height = windowSize.height / 2
+        nfoWindow.contentMaxSize.height = CGFloat.greatestFiniteMagnitude
+        lockWindowWidth(windowSize.width)
 
         nfoWindow.setContentSize(windowSize)
+        nfoTextView.sizeToFit()
         nfoWindow.center()
-        nfoWindow.minSize = NSSize(width: windowWidth, height: windowHeight / 2)
-        nfoWindow.maxSize = NSSize(width: windowWidth, height: CGFloat.greatestFiniteMagnitude)
     }
 
+    // Width of the window content for a given height of it
+    func contentWidth(forHeight height: CGFloat) -> CGFloat {
+
+        var width = documentSize.width + contentRightMargin
+
+        // Reserve exactly the scrollbar, and only when it will be shown
+        if documentSize.height > height {
+            width += SharedCode.scrollerWidth
+        }
+
+        // Screen limit for very wide files
+        if let visibleScreen = NSScreen.main?.visibleFrame, width > visibleScreen.width {
+            width = visibleScreen.width - horizontalWindowPadding
+        }
+
+        return width
+    }
+
+    // Equal minimum and maximum widths leave only vertical resizing to the user
+    func lockWindowWidth(_ width: CGFloat) {
+        nfoWindow.contentMinSize.width = width
+        nfoWindow.contentMaxSize.width = width
+    }
+
+    // Resizing the window taller or shorter shows or hides the scrollbar,
+    // so the width follows to keep the text exactly filling the window
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+
+        let content = sender.contentRect(forFrameRect: NSRect(origin: .zero, size: frameSize))
+        let size = NSSize(width: contentWidth(forHeight: content.height), height: content.height)
+        lockWindowWidth(size.width)
+
+        return sender.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size
+    }
 
     // --------------------------------------------------------------------
-    // SECTION 6: - Application Lifecycle
+    // SECTION 4: - Application Lifecycle
     // --------------------------------------------------------------------
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         print("Application will finish launching")
         hasDroppedFile = false
         SharedCode.registerFonts()
+
+        nfoWindow.delegate = self
+        configureScrollbar()
+
+        // macOS resets the style of scrollbars when the user changes the
+        // setting or connects a mouse, so it has to be applied again
+        NotificationCenter.default.addObserver(forName: NSScroller.preferredScrollerStyleDidChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async { self?.configureScrollbar() }
+        }
+    }
+
+    func configureScrollbar() {
+        if let scrollView = nfoTextView.enclosingScrollView {
+            SharedCode.configureScroller(of: scrollView)
+            applyColours(inverse: inverseColours)
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -407,6 +439,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // Add file to "Open Recent"
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
         }
+
+        quitIfNothingShown()
     }
 
     // Opt-in to secure state restoration to silence macOS warnings
@@ -414,7 +448,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    // Quit application after window closes or if fatal error occurs
+    // Quit the application after its window is closed
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
 
         print("Application terminating after window close")

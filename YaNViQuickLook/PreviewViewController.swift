@@ -7,17 +7,16 @@
 
 import Cocoa
 import QuickLookUI
-import CoreText
+
+// Space kept between the right edge of the text and the window edge or scrollbar
+private let contentRightMargin: CGFloat = 4  // points
 
 class PreviewViewController: NSViewController, QLPreviewingController {
 
     @IBOutlet var textView: NSTextView!
 
-    // Bundled font defined in SharedCode.swift
-
-    override var acceptsFirstResponder: Bool {
-        return false
-    }
+    // Size of the text of the file being previewed, in points
+    private var documentSize = NSSize.zero
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -31,7 +30,7 @@ class PreviewViewController: NSViewController, QLPreviewingController {
         textView.usesFindBar = false
         textView.allowsUndo = false
 
-        textView.isHorizontallyResizable = true
+        textView.isHorizontallyResizable = false
         textView.isVerticallyResizable = true
 
         textView.textContainer?.lineBreakMode = .byClipping
@@ -44,10 +43,34 @@ class PreviewViewController: NSViewController, QLPreviewingController {
         textView.textColor = .black
 
         textView.layoutManager?.usesFontLeading = false
-        textView.layoutManager?.allowsNonContiguousLayout = true
         print("YaNVi QuickLook view did load")
     }
 
+    /*
+     Width of the panel for a given height of it: the text and its right margin,
+     plus the scrollbar when the text is taller than the panel.
+     For 80 columns: 720 text + contentRightMargin, + 11 scrollbar.
+     */
+    private func panelWidth(forHeight height: CGFloat) -> CGFloat {
+        let width = documentSize.width + contentRightMargin
+
+        guard documentSize.height > height else { return width }
+        return width + SharedCode.scrollerWidth
+    }
+
+    // Quick Look chooses the final size of the panel, which may be shorter than
+    // requested; the width is then requested again to make room for the scrollbar
+    override func viewDidLayout() {
+        super.viewDidLayout()
+
+        guard documentSize != .zero else { return }
+
+        let width = panelWidth(forHeight: view.bounds.height)
+
+        if abs(preferredContentSize.width - width) > 0.5 {
+            preferredContentSize = NSSize(width: width, height: preferredContentSize.height)
+        }
+    }
 
     func preparePreviewOfFile(at url: URL) async throws {
 
@@ -56,84 +79,66 @@ class PreviewViewController: NSViewController, QLPreviewingController {
         // Ensure the bundled DOS font is available
         SharedCode.registerFonts()
 
-        // Safely load the DOS font to avoid crashes
-        struct QLError: Error { let message: String }
-
-        // guard let nfoFont = NSFont(name: SharedCode.nfoFontName, size: SharedCode.nfoFontSize) else {
-        //     throw QLError(message: "DOS font failed to load")
-        // }
-
-        // Fallback to the system's default monospace font instead
+        // Fallback to the system's default monospace font if the DOS font fails
         let nfoFont = NSFont(name: SharedCode.nfoFontName, size: SharedCode.nfoFontSize)
             ?? NSFont.monospacedSystemFont(ofSize: SharedCode.nfoFontSize, weight: .regular)
 
-        // Check NFO file size first (Limit set to 2 MB to avoid crashes)
-        if let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-           let fileSize = attributes[.size] as? UInt64 {
-            if fileSize > 2_097_152 {
-                // Exiting process should display a generic "Preview not available" by macOS
-                throw QLError(message: "File is too large to preview.")
+        // Read and parse away from the main thread. A file that is too large or
+        // unreadable throws, and macOS then shows "Preview not available"
+        let (parsed, nfoContents) = try await Task.detached(priority: .userInitiated) {
+
+            let parsed = SharedCode.nfoTrimming(text: try SharedCode.readNFO(at: url))
+            var contents = parsed.lines.joined(separator: "\n")
+
+            if parsed.isTruncated {
+                contents += "\n" + SharedCode.banner("Preview limited to the first \(SharedCode.maxLines) lines", width: parsed.maxLineLength)
             }
-        }
+            return (parsed, contents)
 
-        // Read NFO file contents using CP437 encoding
-        let encoding = SharedCode.nfoEncoding()
-        let nfoInput = try String(contentsOf: url, encoding: encoding)
-
-        // Parse, trim and re-join into a single string for the NSTextView coming next
-        let parsed = SharedCode.nfoTrimming(text: nfoInput)
-        let nfoContents = parsed.lines.joined(separator: "\n")
+        }.value
 
         let originalLineCount = parsed.originalLineCount
-        let finalLineCount = parsed.lines.count
+        let finalLineCount = parsed.lines.count + (parsed.isTruncated ? 1 : 0)
         let longestLine = parsed.maxLineLength
 
-        print("NFO count: \(originalLineCount) lines became \(finalLineCount) @ maxumum \(longestLine) chars" )
+        print("NFO count: \(originalLineCount) lines became \(finalLineCount) @ maximum \(longestLine) chars" )
 
-        await MainActor.run {
+        // Configure text view, lifting the size cap set in the XIB
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.font = nfoFont
+        textView.string = nfoContents
 
-            // Reset layout from previous preview
-            textView.string = ""
-            textView.layoutManager?.invalidateLayout(
-                 forCharacterRange: NSRange(location: 0, length: 0),
-                 actualCharacterRange: nil
-            )
+        guard let layoutManager = textView.layoutManager,
+              let container = textView.textContainer,
+              let scrollView = textView.enclosingScrollView else { return }
 
-            // Configure text view
-            textView.font = nfoFont
-            textView.string = nfoContents
+        // Same width rule as the application: the longest line of the file
+        documentSize = SharedCode.textSize(columns: longestLine, rows: finalLineCount,
+                                           font: nfoFont, layoutManager: layoutManager)
 
-            // Find true line height used by AppKit
-            let lineHeight: CGFloat
-            if let layoutManager = textView.layoutManager {
-                lineHeight = ceil(layoutManager.defaultLineHeight(for: nfoFont))
-            } else {
-                // Fallback: derive line height from the font's own metrics
-                lineHeight = ceil(nfoFont.ascender + abs(nfoFont.descender) + nfoFont.leading)
-            }
+        print("View metrics: \(documentSize.width) x \(documentSize.height) pixels")
 
-            // Monospaced glyph width
-            let glyphWidth = ceil("M".size(withAttributes: [.font: nfoFont]).width)
+        // Disable wrapping, with no margin around the text
+        container.containerSize = documentSize
+        textView.textContainerInset = .zero
+        SharedCode.configureScroller(of: scrollView)
 
-            // Calculate ASCII art size
-            let textWidth = CGFloat(longestLine) * glyphWidth
-            let textHeight = CGFloat(finalLineCount) * lineHeight
+        // Follow the Inverse Colours setting of the application, read-only
+        let inverse = UserDefaults(suiteName: SharedCode.settingsName)?.bool(forKey: SharedCode.inverseColoursKey) ?? false
+        textView.backgroundColor = inverse ? .black : .white
+        textView.textColor = inverse ? .white : .black
+        scrollView.backgroundColor = textView.backgroundColor
 
-            print("View metrics: \(textWidth) x \(textHeight) pixels")
+        // Request a panel no taller than the screen; longer files are scrolled
+        let screenHeight = NSScreen.main?.visibleFrame.height ?? .greatestFiniteMagnitude
+        let panelHeight = min(documentSize.height, screenHeight)
 
-            // Disable wrapping
-            textView.textContainer?.containerSize = NSSize(
-                width: textWidth,
-                height: textHeight + SharedCode.nfoMargin
-            )
+        self.preferredContentSize = NSSize(width: panelWidth(forHeight: panelHeight), height: panelHeight)
 
-            // Request QuickLook panel size
-            self.preferredContentSize = NSSize(
-                width: textWidth + SharedCode.nfoMargin,
-                height: textHeight
-            )
+        // Lay out every line before sizing: estimated heights leave blank space
+        layoutManager.ensureLayout(for: container)
+        textView.sizeToFit()
 
-            print("Unicode characters count: file \(nfoContents.count) ≠ view: \(textView.string.count)")
-        }
+        print("Unicode characters count: file \(nfoContents.count) ≠ view: \(textView.string.count)")
     }
 }

@@ -3,5 +3,5 @@ git_build.sh
 build/
 DerivedData/
 xcuserdata/
-xcuserstate/
+*.xcuserstate
 project.xcworkspace/

@@ -4,3 +4,5 @@
 "OPEN_SELECT_FILE" = "Sélectionnez le fichier NFO, ASC ou DIZ à visualiser :";
 "FILE_READ_ERROR_TITLE" = "Impossible d'ouvrir le fichier";
 "FILE_READ_ERROR_INFO" = "Le fichier « %@ » n'a pas pu être lu. Il est peut-être endommagé ou utilise un encodage non pris en charge.";
+"FILE_TOO_LARGE_INFO" = "Le fichier « %@ » dépasse 2 Mo et n'a pas été ouvert.";
+"FILE_TRUNCATED_NOTE" = "Affichage limité aux %d premières lignes";
