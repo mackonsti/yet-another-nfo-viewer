@@ -11,6 +11,9 @@ import UniformTypeIdentifiers
 // Space kept between the right edge of the text and the window edge or scrollbar
 private let contentRightMargin: CGFloat = 4  // points
 
+// Page opened by the menu entry "Visit GitHub for Updates…"
+private let releasesPage = "https://github.com/mackonsti/yet-another-nfo-viewer/releases"
+
 /*
  ---------------------------------------------------------------------------
  Yet Another NFO Viewer (Swift version)
@@ -99,6 +102,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItem
     @IBAction func toggleInverseColours(_ sender: Any?) {
         inverseColours.toggle()
         applyColours(inverse: inverseColours)
+    }
+
+    // Opens the releases page in the default browser
+    @IBAction func visitGitHubForUpdates(_ sender: Any?) {
+        guard let url = URL(string: releasesPage) else { return }
+        NSWorkspace.shared.open(url)
     }
 
     // Shows a tick beside the menu entry while the colours are inverted

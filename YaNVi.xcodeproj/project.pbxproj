@@ -100,6 +100,7 @@
 		D7FF793C2F5B462C00BA6F5A /* NFO Viewer.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "NFO Viewer.icns"; sourceTree = SOURCE_ROOT; };
 		D7FF79402F5B465300BA6F5A /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = SOURCE_ROOT; };
 		D7FF79672F5B505900BA6F5A /* Base */ = {isa = PBXFileReference; lastKnownFileType = file; name = Base; path = Base.lproj/MorePerfectDOSVGA.ttf; sourceTree = "<group>"; };
+		D7A1F00130F0000000000001 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/MainMenu.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -411,6 +412,7 @@
 			isa = PBXVariantGroup;
 			children = (
 				D7D4418E2F5B5803009A9D4A /* Base */,
+				D7A1F00130F0000000000001 /* fr */,
 			);
 			name = MainMenu.xib;
 			sourceTree = "<group>";

@@ -1,0 +1,39 @@
+/* MainMenu.strings */
+
+/* French titles for MainMenu.xib, keyed by each object's ID in the XIB.
+   "Main Menu" (29) and "Application" (56) are never shown on screen. */
+
+/* Application menu */
+"57.title" = "Yet Another NFO Viewer";
+"58.title" = "À propos de Yet Another NFO Viewer";
+"Git-Up-l01.title" = "Rechercher des mises à jour sur GitHub…";
+"129.title" = "Préférences…";
+"Inv-Co-l01.title" = "Inverser les couleurs";
+"134.title" = "Masquer Yet Another NFO Viewer";
+"145.title" = "Masquer les autres";
+"150.title" = "Tout afficher";
+"136.title" = "Quitter Yet Another NFO Viewer";
+
+/* File menu */
+"83.title" = "Fichier";
+"81.title" = "Fichier";
+"72.title" = "Ouvrir…";
+"124.title" = "Ouvrir l’élément récent";
+"125.title" = "Ouvrir l’élément récent";
+"126.title" = "Effacer le menu";
+"73.title" = "Fermer";
+"78.title" = "Imprimer…";
+
+/* Edit menu */
+"217.title" = "Édition";
+"205.title" = "Édition";
+"197.title" = "Copier";
+"198.title" = "Tout sélectionner";
+
+/* Window menu */
+"19.title" = "Fenêtre";
+"24.title" = "Fenêtre";
+"23.title" = "Placer dans le Dock";
+
+/* Window */
+"535.title" = "Visionneuse NFO";

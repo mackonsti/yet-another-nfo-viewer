@@ -68,6 +68,12 @@
                                     <action selector="orderFrontStandardAboutPanel:" target="-1" id="FlN-dW-u1Y"/>
                                 </connections>
                             </menuItem>
+                            <menuItem title="Visit GitHub for Updates…" id="Git-Up-l01">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <connections>
+                                    <action selector="visitGitHubForUpdates:" target="494" id="Git-Up-a01"/>
+                                </connections>
+                            </menuItem>
                             <menuItem isSeparatorItem="YES" id="236">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>
